@@ -1,0 +1,97 @@
+diff --git a/plat/rockchip/rk3588/include/plat_sip_calls.h b/plat/rockchip/rk3588/include/plat_sip_calls.h
+index bc4455f..bc2eee8 100644
+--- a/plat/rockchip/rk3588/include/plat_sip_calls.h
++++ b/plat/rockchip/rk3588/include/plat_sip_calls.h
+@@ -7,6 +7,18 @@
+ #ifndef __PLAT_SIP_CALLS_H__
+ #define __PLAT_SIP_CALLS_H__
+ 
+-#define RK_PLAT_SIP_NUM_CALLS	0
++#define RK_PLAT_SIP_NUM_CALLS		2
++
++#define RK_SIP_MCU_CFG			0x82000028
++
++#define RK_MCU_NPU_SET_CON		0x30
++#define RK_MCU_NPU_GET_CON		0x31
++#define RK_MCU_NPU_INFO			0x32
++
++#define RK_MCU_NPU_MAGIC		0x4e505530U /* "NPU0" */
++#define RK_MCU_NPU_API_VERSION		1U
++
++#define SGRF_NPU_MCU_CON(i)		(0x380U + (i) * 4U)
++#define SGRF_NPU_MCU_CON_CNT		5U
+ 
+ #endif /* __PLAT_SIP_CALLS_H__ */
+diff --git a/plat/rockchip/rk3588/plat_sip_calls.c b/plat/rockchip/rk3588/plat_sip_calls.c
+index 496e8d7..c80f58a 100644
+--- a/plat/rockchip/rk3588/plat_sip_calls.c
++++ b/plat/rockchip/rk3588/plat_sip_calls.c
+@@ -4,13 +4,58 @@
+  * SPDX-License-Identifier: BSD-3-Clause
+  */
+ 
++#include <arch_helpers.h>
+ #include <common/debug.h>
+ #include <common/runtime_svc.h>
+ #include <drivers/scmi-msg.h>
++#include <lib/mmio.h>
+ 
+ #include <plat_sip_calls.h>
++#include <platform_def.h>
+ #include <rockchip_sip_svc.h>
+ 
++static uintptr_t rk3588_npu_mcu_cfg(u_register_t op,
++				    u_register_t idx,
++				    u_register_t val,
++				    void *handle)
++{
++	uint32_t reg_off;
++	uint32_t v16;
++	uint32_t rb;
++
++	switch (op) {
++	case RK_MCU_NPU_INFO:
++		SMC_RET3(handle, RK_SIP_E_SUCCESS,
++			 RK_MCU_NPU_MAGIC, RK_MCU_NPU_API_VERSION);
++
++	case RK_MCU_NPU_GET_CON:
++		if (idx >= SGRF_NPU_MCU_CON_CNT)
++			SMC_RET1(handle, RK_SIP_E_INVALID_PARAM);
++
++		reg_off = SGRF_NPU_MCU_CON((uint32_t)idx);
++		rb = mmio_read_32(BUSSGRF_BASE + reg_off);
++		SMC_RET2(handle, RK_SIP_E_SUCCESS, rb);
++
++	case RK_MCU_NPU_SET_CON:
++		if (idx >= SGRF_NPU_MCU_CON_CNT)
++			SMC_RET1(handle, RK_SIP_E_INVALID_PARAM);
++
++		v16 = (uint32_t)val & 0xffffU;
++		/* Keep NPU_M0 code remap (CON0) out of Secure 0..1MB DDR */
++		if ((idx == 0U) && (v16 < 0x0010U))
++			SMC_RET1(handle, RK_SIP_E_INVALID_PARAM);
++
++		reg_off = SGRF_NPU_MCU_CON((uint32_t)idx);
++		mmio_write_32(BUSSGRF_BASE + reg_off, WITH_16BITS_WMSK(v16));
++		dsb();
++		rb = mmio_read_32(BUSSGRF_BASE + reg_off);
++		SMC_RET2(handle, RK_SIP_E_SUCCESS, rb);
++
++	default:
++		SMC_RET1(handle, RK_SIP_E_INVALID_PARAM);
++	}
++}
++
+ uintptr_t rockchip_plat_sip_handler(uint32_t smc_fid,
+ 				    u_register_t x1,
+ 				    u_register_t x2,
+@@ -25,6 +70,9 @@ uintptr_t rockchip_plat_sip_handler(uint32_t smc_fid,
+ 		scmi_smt_fastcall_smc_entry(0);
+ 		SMC_RET1(handle, 0);
+ 
++	case RK_SIP_MCU_CFG:
++		return rk3588_npu_mcu_cfg(x1, x2, x3, handle);
++
+ 	default:
+ 		ERROR("%s: unhandled SMC (0x%x)\n", __func__, smc_fid);
+ 		SMC_RET1(handle, SMC_UNK);

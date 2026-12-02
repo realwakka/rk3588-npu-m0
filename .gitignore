@@ -1,0 +1,26 @@
+# Build outputs
+*.o
+*.ko
+*.ko.cmd
+*.mod
+*.mod.c
+*.mod.o
+*.o.cmd
+*.o.d
+*.elf
+*.bin
+*.itb
+*.its
+*.dtb
+*.symvers
+*.order
+.*.cmd
+.tmp_versions/
+
+# Generated firmware C header
+firmware/npu_cm0_fw.h
+
+# Scratch / local backup directories
+work/
+backup/
+tfa-src/
